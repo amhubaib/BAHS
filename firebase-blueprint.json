@@ -1,0 +1,607 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile and school ERP preferences.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID matching path wildcard." },
+        "displayName": { "type": "string", "description": "User full display name." },
+        "email": { "type": "string", "description": "User email address." },
+        "role": { "type": "string", "enum": ["ADMIN", "TEACHER", "STUDENT_PARENT"], "description": "Primary role assigned by admin or default role." },
+        "languageCode": { "type": "string", "enum": ["bn", "en"], "description": "Preferred UI language code." },
+        "assignedClass": { "type": "string", "description": "Optional assigned class level (6-10)." },
+        "assignedSection": { "type": "string", "description": "Optional assigned section (A or B)." },
+        "linkedStudentRoll": { "type": "string", "description": "Optional linked student roll for parent view." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "displayName", "email", "role", "languageCode", "createdAt", "updatedAt"]
+    },
+    "Student": {
+      "title": "Student",
+      "description": "Enrolled student record for Barahatia Adarsha High School (Classes 6-10, Sections A Boys / B Girls).",
+      "type": "object",
+      "properties": {
+        "rollNumber": { "type": "integer", "description": "Class/section roll number." },
+        "studentCode": { "type": "string", "description": "Unique institutional ID code (e.g., BAHS-2026-6A-01)." },
+        "nameBn": { "type": "string", "description": "Student full name in Bangla." },
+        "nameEn": { "type": "string", "description": "Student full name in English." },
+        "gender": { "type": "string", "enum": ["BOY", "GIRL"] },
+        "classLevel": { "type": "integer", "description": "Class 6 to 10." },
+        "section": { "type": "string", "enum": ["A", "B"], "description": "Section A (ক শাখা Boys) or Section B (খ শাখা Girls)." },
+        "groupName": { "type": "string", "enum": ["GENERAL", "SCIENCE", "ARTS", "COMMERCE"] },
+        "parentName": { "type": "string" },
+        "parentPhone": { "type": "string" },
+        "address": { "type": "string" },
+        "admissionDate": { "type": "string" },
+        "bloodGroup": { "type": "string" },
+        "status": { "type": "string", "enum": ["ACTIVE", "INACTIVE"] },
+        "meritScore": { "type": "number" },
+        "admissionFeePaid": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["rollNumber", "studentCode", "nameBn", "nameEn", "gender", "classLevel", "section", "groupName", "parentName", "parentPhone", "address", "admissionDate", "bloodGroup", "status", "meritScore", "admissionFeePaid", "createdAt", "updatedAt"]
+    },
+    "AdmissionApplication": {
+      "title": "AdmissionApplication",
+      "description": "Online or office admission application awaiting approval and roll assignment.",
+      "type": "object",
+      "properties": {
+        "applicantNameBn": { "type": "string" },
+        "applicantNameEn": { "type": "string" },
+        "gender": { "type": "string", "enum": ["BOY", "GIRL"] },
+        "targetClass": { "type": "integer" },
+        "groupName": { "type": "string", "enum": ["GENERAL", "SCIENCE", "ARTS", "COMMERCE"] },
+        "parentName": { "type": "string" },
+        "parentPhone": { "type": "string" },
+        "address": { "type": "string" },
+        "bloodGroup": { "type": "string" },
+        "previousSchool": { "type": "string" },
+        "meritScore": { "type": "number" },
+        "admissionFee": { "type": "integer" },
+        "feePaid": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "assignedSection": { "type": "string" },
+        "assignedRoll": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["applicantNameBn", "applicantNameEn", "gender", "targetClass", "groupName", "parentName", "parentPhone", "address", "bloodGroup", "previousSchool", "meritScore", "admissionFee", "feePaid", "status", "createdAt", "updatedAt"]
+    },
+    "AttendanceRecord": {
+      "title": "AttendanceRecord",
+      "description": "Daily digital attendance sheet per class and section.",
+      "type": "object",
+      "properties": {
+        "dateKey": { "type": "string", "description": "YYYY-MM-DD formatted date key." },
+        "classLevel": { "type": "integer" },
+        "section": { "type": "string", "enum": ["A", "B"] },
+        "entries": { "type": "object", "description": "Map of studentId to PRESENT or ABSENT." },
+        "presentCount": { "type": "integer" },
+        "absentCount": { "type": "integer" },
+        "absentAlertSent": { "type": "boolean" },
+        "takenByName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["dateKey", "classLevel", "section", "entries", "presentCount", "absentCount", "absentAlertSent", "takenByName", "createdAt", "updatedAt"]
+    },
+    "MarkEntry": {
+      "title": "MarkEntry",
+      "description": "Subject-wise theory, MCQ, and practical marks for an exam term.",
+      "type": "object",
+      "properties": {
+        "examTerm": { "type": "string" },
+        "academicYear": { "type": "integer" },
+        "studentId": { "type": "string" },
+        "classLevel": { "type": "integer" },
+        "section": { "type": "string", "enum": ["A", "B"] },
+        "groupName": { "type": "string", "enum": ["GENERAL", "SCIENCE", "ARTS", "COMMERCE"] },
+        "subjectCode": { "type": "string" },
+        "theory": { "type": "integer" },
+        "mcq": { "type": "integer" },
+        "practical": { "type": "integer" },
+        "total": { "type": "integer" },
+        "teacherRemark": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["examTerm", "academicYear", "studentId", "classLevel", "section", "groupName", "subjectCode", "theory", "mcq", "practical", "total", "teacherRemark", "createdAt", "updatedAt"]
+    },
+    "FeePayment": {
+      "title": "FeePayment",
+      "description": "School fee collection and digital payment receipt record.",
+      "type": "object",
+      "properties": {
+        "receiptNo": { "type": "string" },
+        "studentId": { "type": "string" },
+        "studentName": { "type": "string" },
+        "studentRoll": { "type": "integer" },
+        "classLevel": { "type": "integer" },
+        "section": { "type": "string", "enum": ["A", "B"] },
+        "feeType": { "type": "string", "enum": ["TUITION", "EXAM", "SESSION", "SPORTS", "ADMISSION", "MISC"] },
+        "monthLabel": { "type": "string" },
+        "amount": { "type": "integer" },
+        "method": { "type": "string", "enum": ["CASH", "BKASH", "NAGAD"] },
+        "transactionRef": { "type": "string" },
+        "status": { "type": "string", "enum": ["PAID", "DUE", "PARTIAL"] },
+        "collectedByName": { "type": "string" },
+        "paymentDate": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["receiptNo", "studentId", "studentName", "studentRoll", "classLevel", "section", "feeType", "monthLabel", "amount", "method", "transactionRef", "status", "collectedByName", "paymentDate", "createdAt", "updatedAt"]
+    },
+    "SchoolNotice": {
+      "title": "SchoolNotice",
+      "description": "Digital notice board entry visible to school users.",
+      "type": "object",
+      "properties": {
+        "titleBn": { "type": "string" },
+        "titleEn": { "type": "string" },
+        "bodyBn": { "type": "string" },
+        "bodyEn": { "type": "string" },
+        "category": { "type": "string", "enum": ["GENERAL", "EXAM", "HOLIDAY", "FEE"] },
+        "priority": { "type": "string", "enum": ["NORMAL", "HIGH"] },
+        "authorName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["titleBn", "titleEn", "bodyBn", "bodyEn", "category", "priority", "authorName", "createdAt", "updatedAt"]
+    },
+    "Teacher": {
+      "title": "Teacher",
+      "description": "Teacher profile and class/subject allocation.",
+      "type": "object",
+      "properties": {
+        "nameBn": { "type": "string" },
+        "nameEn": { "type": "string" },
+        "designation": { "type": "string" },
+        "phone": { "type": "string" },
+        "email": { "type": "string" },
+        "assignedClass": { "type": "integer" },
+        "assignedSection": { "type": "string", "enum": ["A", "B", "ALL"] },
+        "subjects": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["nameBn", "nameEn", "designation", "phone", "email", "assignedClass", "assignedSection", "subjects", "createdAt", "updatedAt"]
+    },
+    "ClassRoutineItem": {
+      "title": "ClassRoutineItem",
+      "description": "Period-wise class routine entry with substitution support.",
+      "type": "object",
+      "properties": {
+        "classLevel": { "type": "integer" },
+        "section": { "type": "string", "enum": ["A", "B"] },
+        "dayOfWeek": { "type": "string", "enum": ["SUN", "MON", "TUE", "WED", "THU"] },
+        "periodNumber": { "type": "integer" },
+        "timeSlot": { "type": "string" },
+        "subjectName": { "type": "string" },
+        "teacherName": { "type": "string" },
+        "roomNumber": { "type": "string" },
+        "substituted": { "type": "boolean" },
+        "substituteTeacher": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["classLevel", "section", "dayOfWeek", "periodNumber", "timeSlot", "subjectName", "teacherName", "roomNumber", "substituted", "substituteTeacher", "createdAt", "updatedAt"]
+    },
+    "HomeworkItem": {
+      "title": "HomeworkItem",
+      "description": "Daily homework and assignment diary item.",
+      "type": "object",
+      "properties": {
+        "classLevel": { "type": "integer" },
+        "section": { "type": "string", "enum": ["A", "B"] },
+        "subjectName": { "type": "string" },
+        "title": { "type": "string" },
+        "details": { "type": "string" },
+        "dueDate": { "type": "string" },
+        "assignedBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["classLevel", "section", "subjectName", "title", "details", "dueDate", "assignedBy", "createdAt", "updatedAt"]
+    },
+    "LeaveRequest": {
+      "title": "LeaveRequest",
+      "description": "Student or teacher leave application with approval status.",
+      "type": "object",
+      "properties": {
+        "applicantType": { "type": "string", "enum": ["STUDENT", "TEACHER"] },
+        "applicantId": { "type": "string" },
+        "applicantName": { "type": "string" },
+        "classLevel": { "type": "integer" },
+        "section": { "type": "string", "enum": ["A", "B", "ALL"] },
+        "fromDate": { "type": "string" },
+        "toDate": { "type": "string" },
+        "reason": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "approvedBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["applicantType", "applicantId", "applicantName", "classLevel", "section", "fromDate", "toDate", "reason", "status", "approvedBy", "createdAt", "updatedAt"]
+    },
+    "ConductLog": {
+      "title": "ConductLog",
+      "description": "Student merit, warning, achievement, and parent meeting log.",
+      "type": "object",
+      "properties": {
+        "studentId": { "type": "string" },
+        "studentName": { "type": "string" },
+        "classLevel": { "type": "integer" },
+        "section": { "type": "string", "enum": ["A", "B"] },
+        "logType": { "type": "string", "enum": ["MERIT", "WARNING", "ACHIEVEMENT", "MEETING"] },
+        "title": { "type": "string" },
+        "details": { "type": "string" },
+        "dateKey": { "type": "string" },
+        "recordedBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["studentId", "studentName", "classLevel", "section", "logType", "title", "details", "dateKey", "recordedBy", "createdAt", "updatedAt"]
+    },
+    "LedgerEntry": {
+      "title": "LedgerEntry",
+      "description": "Institutional income, expense, and payroll cashbook entry.",
+      "type": "object",
+      "properties": {
+        "entryType": { "type": "string", "enum": ["INCOME", "EXPENSE"] },
+        "category": { "type": "string", "enum": ["SALARY", "UTILITY", "GRANT", "MAINTENANCE", "FEE", "OTHER"] },
+        "title": { "type": "string" },
+        "amount": { "type": "integer" },
+        "dateKey": { "type": "string" },
+        "reference": { "type": "string" },
+        "recordedBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["entryType", "category", "title", "amount", "dateKey", "reference", "recordedBy", "createdAt", "updatedAt"]
+    },
+    "LibraryBook": {
+      "title": "LibraryBook",
+      "description": "Library book issue and return register item.",
+      "type": "object",
+      "properties": {
+        "accessionNo": { "type": "string" },
+        "bookTitle": { "type": "string" },
+        "author": { "type": "string" },
+        "studentId": { "type": "string" },
+        "studentName": { "type": "string" },
+        "issueDate": { "type": "string" },
+        "dueDate": { "type": "string" },
+        "returnedDate": { "type": "string" },
+        "status": { "type": "string", "enum": ["ISSUED", "RETURNED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["accessionNo", "bookTitle", "author", "studentId", "studentName", "issueDate", "dueDate", "returnedDate", "status", "createdAt", "updatedAt"]
+    },
+    "CalendarEvent": {
+      "title": "CalendarEvent",
+      "description": "Academic calendar event, exam date, or holiday.",
+      "type": "object",
+      "properties": {
+        "titleBn": { "type": "string" },
+        "titleEn": { "type": "string" },
+        "dateKey": { "type": "string" },
+        "eventType": { "type": "string", "enum": ["EXAM", "HOLIDAY", "MEETING", "SPORTS", "OTHER"] },
+        "details": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["titleBn", "titleEn", "dateKey", "eventType", "details", "createdAt", "updatedAt"]
+    },
+    "IssuedCertificate": {
+      "title": "IssuedCertificate",
+      "description": "Serial-numbered Testimonial, Transfer, or Character certificate.",
+      "type": "object",
+      "properties": {
+        "serialNo": { "type": "string" },
+        "certType": { "type": "string", "enum": ["TESTIMONIAL", "TC", "CHARACTER"] },
+        "studentId": { "type": "string" },
+        "studentName": { "type": "string" },
+        "classLevel": { "type": "integer" },
+        "section": { "type": "string", "enum": ["A", "B"] },
+        "rollNumber": { "type": "integer" },
+        "issuedDate": { "type": "string" },
+        "remarks": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["serialNo", "certType", "studentId", "studentName", "classLevel", "section", "rollNumber", "issuedDate", "remarks", "createdAt", "updatedAt"]
+    },
+    "RoleLinkEntry": {
+      "title": "RoleLinkEntry",
+      "description": "Multi-user role registry linking member emails to roles and students.",
+      "type": "object",
+      "properties": {
+        "memberEmail": { "type": "string" },
+        "memberName": { "type": "string" },
+        "memberRole": { "type": "string", "enum": ["ADMIN", "TEACHER", "PARENT"] },
+        "assignedClass": { "type": "integer" },
+        "assignedSection": { "type": "string", "enum": ["A", "B", "ALL"] },
+        "linkedStudentCode": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["memberEmail", "memberName", "memberRole", "assignedClass", "assignedSection", "linkedStudentCode", "createdAt", "updatedAt"]
+    },
+    "PublicNotice": {
+      "title": "PublicNotice",
+      "description": "Public notice synced to bahslc.edu.bd website feed (read-only for visitors, write by admin).",
+      "type": "object",
+      "properties": {
+        "titleBn": { "type": "string" },
+        "titleEn": { "type": "string" },
+        "bodyBn": { "type": "string" },
+        "bodyEn": { "type": "string" },
+        "category": { "type": "string", "enum": ["GENERAL", "EXAM", "HOLIDAY", "FEE"] },
+        "priority": { "type": "string", "enum": ["NORMAL", "HIGH"] },
+        "authorName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["titleBn", "titleEn", "bodyBn", "bodyEn", "category", "priority", "authorName", "createdAt", "updatedAt"]
+    },
+    "PublicCalendarEvent": {
+      "title": "PublicCalendarEvent",
+      "description": "Public academic calendar event synced to bahslc.edu.bd.",
+      "type": "object",
+      "properties": {
+        "titleBn": { "type": "string" },
+        "titleEn": { "type": "string" },
+        "dateKey": { "type": "string" },
+        "eventType": { "type": "string", "enum": ["EXAM", "HOLIDAY", "MEETING", "SPORTS", "OTHER"] },
+        "details": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["titleBn", "titleEn", "dateKey", "eventType", "details", "createdAt", "updatedAt"]
+    },
+    "PublicRoutineItem": {
+      "title": "PublicRoutineItem",
+      "description": "Public class routine item synced to bahslc.edu.bd.",
+      "type": "object",
+      "properties": {
+        "classLevel": { "type": "integer" },
+        "section": { "type": "string", "enum": ["A", "B"] },
+        "dayOfWeek": { "type": "string", "enum": ["SUN", "MON", "TUE", "WED", "THU"] },
+        "periodNumber": { "type": "integer" },
+        "timeSlot": { "type": "string" },
+        "subjectName": { "type": "string" },
+        "teacherName": { "type": "string" },
+        "roomNumber": { "type": "string" },
+        "substituted": { "type": "boolean" },
+        "substituteTeacher": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["classLevel", "section", "dayOfWeek", "periodNumber", "timeSlot", "subjectName", "teacherName", "roomNumber", "substituted", "substituteTeacher", "createdAt", "updatedAt"]
+    },
+    "PublicResultSummary": {
+      "title": "PublicResultSummary",
+      "description": "Non-PII published exam result summary for bahslc.edu.bd result lookup.",
+      "type": "object",
+      "properties": {
+        "studentCode": { "type": "string" },
+        "studentName": { "type": "string" },
+        "rollNumber": { "type": "integer" },
+        "classLevel": { "type": "integer" },
+        "section": { "type": "string", "enum": ["A", "B"] },
+        "examTerm": { "type": "string" },
+        "academicYear": { "type": "integer" },
+        "totalObtained": { "type": "integer" },
+        "totalPossible": { "type": "integer" },
+        "gpa": { "type": "number" },
+        "overallGrade": { "type": "string" },
+        "passedAll": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["studentCode", "studentName", "rollNumber", "classLevel", "section", "examTerm", "academicYear", "totalObtained", "totalPossible", "gpa", "overallGrade", "passedAll", "createdAt", "updatedAt"]
+    },
+    "PublicAdmission": {
+      "title": "PublicAdmission",
+      "description": "Online admission application submitted from bahslc.edu.bd (create-only for public, admin-only read/update/delete).",
+      "type": "object",
+      "properties": {
+        "applicantNameBn": { "type": "string" },
+        "applicantNameEn": { "type": "string" },
+        "gender": { "type": "string", "enum": ["BOY", "GIRL"] },
+        "targetClass": { "type": "integer" },
+        "groupName": { "type": "string", "enum": ["GENERAL", "SCIENCE", "ARTS", "COMMERCE"] },
+        "parentName": { "type": "string" },
+        "parentPhone": { "type": "string" },
+        "address": { "type": "string" },
+        "bloodGroup": { "type": "string" },
+        "previousSchool": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "sourceSite": { "type": "string" },
+        "trackingCode": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["applicantNameBn", "applicantNameEn", "gender", "targetClass", "groupName", "parentName", "parentPhone", "address", "bloodGroup", "previousSchool", "status", "sourceSite", "createdAt", "updatedAt"]
+    },
+    "TeacherAccount": {
+      "title": "TeacherAccount",
+      "description": "Hashed teacher or office staff login account stored privately inside admin workspace.",
+      "type": "object",
+      "properties": {
+        "username": { "type": "string" },
+        "displayName": { "type": "string" },
+        "designation": { "type": "string" },
+        "role": { "type": "string", "enum": ["TEACHER", "OFFICE_STAFF"] },
+        "assignedClass": { "type": "integer" },
+        "assignedSection": { "type": "string", "enum": ["A", "B", "ALL"] },
+        "linkedEmail": { "type": "string" },
+        "passwordSalt": { "type": "string" },
+        "passwordHash": { "type": "string" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["username", "displayName", "designation", "role", "assignedClass", "assignedSection", "linkedEmail", "passwordSalt", "passwordHash", "active", "createdAt", "updatedAt"]
+    },
+    "PublicTeacher": {
+      "title": "PublicTeacher",
+      "description": "Public read-only teacher directory synced to bahslc.edu.bd (no private phones/emails).",
+      "type": "object",
+      "properties": {
+        "nameBn": { "type": "string" },
+        "nameEn": { "type": "string" },
+        "designation": { "type": "string" },
+        "assignedClass": { "type": "integer" },
+        "assignedSection": { "type": "string", "enum": ["A", "B", "ALL"] },
+        "subjects": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["nameBn", "nameEn", "designation", "assignedClass", "assignedSection", "subjects", "createdAt", "updatedAt"]
+    },
+    "PublicFeeSchedule": {
+      "title": "PublicFeeSchedule",
+      "description": "Public read-only official class-wise fee structure synced to bahslc.edu.bd.",
+      "type": "object",
+      "properties": {
+        "classLevel": { "type": "integer" },
+        "tuitionFee": { "type": "integer" },
+        "admissionFee": { "type": "integer" },
+        "examFee": { "type": "integer" },
+        "sessionFee": { "type": "integer" },
+        "sportsFee": { "type": "integer" },
+        "note": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["classLevel", "tuitionFee", "admissionFee", "examFee", "sessionFee", "sportsFee", "note", "createdAt", "updatedAt"]
+    },
+    "PublicAdmissionStatus": {
+      "title": "PublicAdmissionStatus",
+      "description": "Get-only non-PII admission status lookup keyed by trackingCode (list disabled).",
+      "type": "object",
+      "properties": {
+        "trackingCode": { "type": "string" },
+        "applicantName": { "type": "string" },
+        "targetClass": { "type": "integer" },
+        "groupName": { "type": "string", "enum": ["GENERAL", "SCIENCE", "ARTS", "COMMERCE"] },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "remarks": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["trackingCode", "applicantName", "targetClass", "groupName", "status", "remarks", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User profile document owned by userId."
+    },
+    "/users/{userId}/students/{studentId}": {
+      "schema": { "$ref": "#/entities/Student" },
+      "description": "Student roster scoped to the school workspace userId."
+    },
+    "/users/{userId}/admissions/{admissionId}": {
+      "schema": { "$ref": "#/entities/AdmissionApplication" },
+      "description": "Admission applications scoped to userId."
+    },
+    "/users/{userId}/attendance/{attendanceId}": {
+      "schema": { "$ref": "#/entities/AttendanceRecord" },
+      "description": "Daily attendance records keyed by date_class_section."
+    },
+    "/users/{userId}/marks/{markId}": {
+      "schema": { "$ref": "#/entities/MarkEntry" },
+      "description": "Subject mark records keyed by term_year_studentId_subjectCode."
+    },
+    "/users/{userId}/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/FeePayment" },
+      "description": "Fee payments and digital receipt records."
+    },
+    "/users/{userId}/notices/{noticeId}": {
+      "schema": { "$ref": "#/entities/SchoolNotice" },
+      "description": "School notice board announcements."
+    },
+    "/users/{userId}/teachers/{teacherId}": {
+      "schema": { "$ref": "#/entities/Teacher" },
+      "description": "Teacher roster and class allocation records."
+    },
+    "/users/{userId}/routines/{routineId}": {
+      "schema": { "$ref": "#/entities/ClassRoutineItem" },
+      "description": "Class routine and substitution schedule items."
+    },
+    "/users/{userId}/homework/{hwId}": {
+      "schema": { "$ref": "#/entities/HomeworkItem" },
+      "description": "Homework and assignment diary records."
+    },
+    "/users/{userId}/leaves/{leaveId}": {
+      "schema": { "$ref": "#/entities/LeaveRequest" },
+      "description": "Student and teacher leave applications."
+    },
+    "/users/{userId}/conductLogs/{logId}": {
+      "schema": { "$ref": "#/entities/ConductLog" },
+      "description": "Student conduct, merit, warning, and meeting logs."
+    },
+    "/users/{userId}/ledger/{entryId}": {
+      "schema": { "$ref": "#/entities/LedgerEntry" },
+      "description": "Income, expense, and payroll cashbook entries."
+    },
+    "/users/{userId}/library/{bookId}": {
+      "schema": { "$ref": "#/entities/LibraryBook" },
+      "description": "Library book issue and return register records."
+    },
+    "/users/{userId}/calendar/{eventId}": {
+      "schema": { "$ref": "#/entities/CalendarEvent" },
+      "description": "Academic calendar events and holidays."
+    },
+    "/users/{userId}/certificates/{certId}": {
+      "schema": { "$ref": "#/entities/IssuedCertificate" },
+      "description": "Issued Testimonial, Transfer, and Character certificates."
+    },
+    "/users/{userId}/roleLinks/{linkId}": {
+      "schema": { "$ref": "#/entities/RoleLinkEntry" },
+      "description": "Multi-user role registry records."
+    },
+    "/users/{userId}/teacherAccounts/{accountId}": {
+      "schema": { "$ref": "#/entities/TeacherAccount" },
+      "description": "Admin-managed hashed teacher/staff login accounts."
+    },
+    "/publicNotices/{noticeId}": {
+      "schema": { "$ref": "#/entities/PublicNotice" },
+      "description": "Publicly readable notices synced with bahslc.edu.bd."
+    },
+    "/publicCalendar/{eventId}": {
+      "schema": { "$ref": "#/entities/PublicCalendarEvent" },
+      "description": "Publicly readable academic calendar synced with bahslc.edu.bd."
+    },
+    "/publicRoutines/{routineId}": {
+      "schema": { "$ref": "#/entities/PublicRoutineItem" },
+      "description": "Publicly readable class routine synced with bahslc.edu.bd."
+    },
+    "/publicResults/{resultId}": {
+      "schema": { "$ref": "#/entities/PublicResultSummary" },
+      "description": "Publicly readable non-PII exam result summaries synced with bahslc.edu.bd."
+    },
+    "/publicTeachers/{teacherId}": {
+      "schema": { "$ref": "#/entities/PublicTeacher" },
+      "description": "Publicly readable teacher directory (no private contact details)."
+    },
+    "/publicFees/{feeId}": {
+      "schema": { "$ref": "#/entities/PublicFeeSchedule" },
+      "description": "Publicly readable official class-wise fee structure."
+    },
+    "/publicAdmissionStatus/{trackingCode}": {
+      "schema": { "$ref": "#/entities/PublicAdmissionStatus" },
+      "description": "Public get-only admission status lookup by tracking code."
+    },
+    "/publicAdmissions/{admissionId}": {
+      "schema": { "$ref": "#/entities/PublicAdmission" },
+      "description": "Public create-only admission submissions from bahslc.edu.bd (admin-only reads/updates)."
+    }
+  }
+}

@@ -1,0 +1,40 @@
+{
+  "project_info": {
+    "project_number": "728054153628",
+    "firebase_url": "https://bahs-3ee71-default-rtdb.firebaseio.com",
+    "project_id": "bahs-3ee71",
+    "storage_bucket": "bahs-3ee71.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:728054153628:android:e3766bfb7ec5264c0c8859",
+        "android_client_info": {
+          "package_name": "com.BAHschool.BAHS"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "728054153628-kuq2ned493hsb2mfjhoquhkn0frb0mg4.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCzjxMIe8qGzluL0ZM4EtBMO6zZyw5j38U"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "728054153628-kuq2ned493hsb2mfjhoquhkn0frb0mg4.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

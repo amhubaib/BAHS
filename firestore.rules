@@ -1,0 +1,864 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Core Helper Functions ---
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isBootstrapAdmin() {
+      return isSignedIn() &&
+        request.auth.token.email == 'amhubaib@gmail.com' &&
+        request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin() ||
+        (isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isBoundedString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    // --- Entity Validation Helpers ---
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() <= 128 &&
+        isBoundedString(data.displayName, 1, 100) &&
+        isBoundedString(data.email, 3, 150) &&
+        data.role in ['ADMIN', 'TEACHER', 'STUDENT_PARENT'] &&
+        data.languageCode in ['bn', 'en'] &&
+        (!('assignedClass' in data) || isBoundedString(data.assignedClass, 0, 10)) &&
+        (!('assignedSection' in data) || isBoundedString(data.assignedSection, 0, 10)) &&
+        (!('linkedStudentRoll' in data) || isBoundedString(data.linkedStudentRoll, 0, 30)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidStudent(data) {
+      return data.rollNumber is int && data.rollNumber >= 1 && data.rollNumber <= 999 &&
+        isBoundedString(data.studentCode, 2, 40) &&
+        isBoundedString(data.nameBn, 1, 120) &&
+        isBoundedString(data.nameEn, 1, 120) &&
+        data.gender in ['BOY', 'GIRL'] &&
+        data.classLevel is int && data.classLevel >= 6 && data.classLevel <= 10 &&
+        data.section in ['A', 'B'] &&
+        data.groupName in ['GENERAL', 'SCIENCE', 'ARTS', 'COMMERCE'] &&
+        isBoundedString(data.parentName, 1, 120) &&
+        (!('motherName' in data) || isBoundedString(data.motherName, 0, 120)) &&
+        (!('dateOfBirth' in data) || isBoundedString(data.dateOfBirth, 0, 30)) &&
+        isBoundedString(data.parentPhone, 3, 30) &&
+        isBoundedString(data.address, 0, 250) &&
+        isBoundedString(data.admissionDate, 4, 25) &&
+        isBoundedString(data.bloodGroup, 1, 10) &&
+        data.status in ['ACTIVE', 'INACTIVE'] &&
+        (data.meritScore is int || data.meritScore is float) &&
+        data.meritScore >= 0 && data.meritScore <= 2000 &&
+        data.admissionFeePaid is bool &&
+        (!('photoBase64' in data) || isBoundedString(data.photoBase64, 0, 40000)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAdmission(data) {
+      return isBoundedString(data.applicantNameBn, 1, 120) &&
+        isBoundedString(data.applicantNameEn, 1, 120) &&
+        data.gender in ['BOY', 'GIRL'] &&
+        data.targetClass is int && data.targetClass >= 6 && data.targetClass <= 10 &&
+        data.groupName in ['GENERAL', 'SCIENCE', 'ARTS', 'COMMERCE'] &&
+        isBoundedString(data.parentName, 1, 120) &&
+        (!('motherName' in data) || isBoundedString(data.motherName, 0, 120)) &&
+        (!('dateOfBirth' in data) || isBoundedString(data.dateOfBirth, 0, 30)) &&
+        isBoundedString(data.parentPhone, 3, 30) &&
+        isBoundedString(data.address, 0, 250) &&
+        isBoundedString(data.bloodGroup, 1, 10) &&
+        isBoundedString(data.previousSchool, 0, 150) &&
+        (data.meritScore is int || data.meritScore is float) &&
+        data.meritScore >= 0 && data.meritScore <= 1000 &&
+        data.admissionFee is int && data.admissionFee >= 0 && data.admissionFee <= 100000 &&
+        data.feePaid is bool &&
+        data.status in ['PENDING', 'APPROVED', 'REJECTED'] &&
+        (!('assignedSection' in data) || data.assignedSection in ['A', 'B', '']) &&
+        (!('assignedRoll' in data) || (data.assignedRoll is int && data.assignedRoll >= 0 && data.assignedRoll <= 999)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAttendance(data) {
+      return isBoundedString(data.dateKey, 8, 20) &&
+        data.classLevel is int && data.classLevel >= 6 && data.classLevel <= 10 &&
+        data.section in ['A', 'B'] &&
+        data.entries is map && data.entries.size() <= 200 &&
+        data.presentCount is int && data.presentCount >= 0 && data.presentCount <= 200 &&
+        data.absentCount is int && data.absentCount >= 0 && data.absentCount <= 200 &&
+        data.absentAlertSent is bool &&
+        isBoundedString(data.takenByName, 1, 100) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidMarkEntry(data) {
+      return isBoundedString(data.examTerm, 2, 40) &&
+        data.academicYear is int && data.academicYear >= 2020 && data.academicYear <= 2050 &&
+        isBoundedString(data.studentId, 1, 128) &&
+        data.classLevel is int && data.classLevel >= 6 && data.classLevel <= 10 &&
+        data.section in ['A', 'B'] &&
+        data.groupName in ['GENERAL', 'SCIENCE', 'ARTS', 'COMMERCE'] &&
+        isBoundedString(data.subjectCode, 2, 40) &&
+        data.theory is int && data.theory >= 0 && data.theory <= 100 &&
+        data.mcq is int && data.mcq >= 0 && data.mcq <= 50 &&
+        data.practical is int && data.practical >= 0 && data.practical <= 50 &&
+        data.total is int && data.total >= 0 && data.total <= 100 &&
+        data.total == (data.theory + data.mcq + data.practical) &&
+        isBoundedString(data.teacherRemark, 0, 200) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPayment(data) {
+      return isBoundedString(data.receiptNo, 3, 50) &&
+        isBoundedString(data.studentId, 1, 128) &&
+        isBoundedString(data.studentName, 1, 120) &&
+        data.studentRoll is int && data.studentRoll >= 1 && data.studentRoll <= 999 &&
+        data.classLevel is int && data.classLevel >= 6 && data.classLevel <= 10 &&
+        data.section in ['A', 'B'] &&
+        data.feeType in ['TUITION', 'EXAM', 'SESSION', 'SPORTS', 'ADMISSION', 'MISC'] &&
+        isBoundedString(data.monthLabel, 1, 50) &&
+        data.amount is int && data.amount >= 0 && data.amount <= 500000 &&
+        data.method in ['CASH', 'BKASH', 'NAGAD'] &&
+        isBoundedString(data.transactionRef, 0, 80) &&
+        data.status in ['PAID', 'DUE', 'PARTIAL'] &&
+        isBoundedString(data.collectedByName, 1, 100) &&
+        isBoundedString(data.paymentDate, 4, 25) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidNotice(data) {
+      return isBoundedString(data.titleBn, 1, 140) &&
+        isBoundedString(data.titleEn, 1, 140) &&
+        isBoundedString(data.bodyBn, 1, 2000) &&
+        isBoundedString(data.bodyEn, 1, 2000) &&
+        data.category in ['GENERAL', 'EXAM', 'HOLIDAY', 'FEE'] &&
+        data.priority in ['NORMAL', 'HIGH'] &&
+        isBoundedString(data.authorName, 1, 100) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidTeacher(data) {
+      return isBoundedString(data.nameBn, 1, 120) &&
+        isBoundedString(data.nameEn, 1, 120) &&
+        isBoundedString(data.designation, 1, 100) &&
+        (!('qualification' in data) || isBoundedString(data.qualification, 0, 160)) &&
+        (!('staffType' in data) || data.staffType in ['TEACHER', 'STAFF']) &&
+        isBoundedString(data.phone, 3, 30) &&
+        isBoundedString(data.email, 0, 150) &&
+        data.assignedClass is int && data.assignedClass >= 0 && data.assignedClass <= 10 &&
+        data.assignedSection in ['A', 'B', 'ALL'] &&
+        isBoundedString(data.subjects, 0, 200) &&
+        (!('photoBase64' in data) || isBoundedString(data.photoBase64, 0, 40000)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidRoutine(data) {
+      return data.classLevel is int && data.classLevel >= 6 && data.classLevel <= 10 &&
+        data.section in ['A', 'B'] &&
+        data.dayOfWeek in ['SUN', 'MON', 'TUE', 'WED', 'THU'] &&
+        data.periodNumber is int && data.periodNumber >= 1 && data.periodNumber <= 10 &&
+        isBoundedString(data.timeSlot, 2, 30) &&
+        isBoundedString(data.subjectName, 1, 100) &&
+        isBoundedString(data.teacherName, 0, 100) &&
+        isBoundedString(data.roomNumber, 0, 30) &&
+        data.substituted is bool &&
+        isBoundedString(data.substituteTeacher, 0, 100) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidHomework(data) {
+      return data.classLevel is int && data.classLevel >= 6 && data.classLevel <= 10 &&
+        data.section in ['A', 'B'] &&
+        isBoundedString(data.subjectName, 1, 100) &&
+        isBoundedString(data.title, 1, 160) &&
+        isBoundedString(data.details, 0, 1000) &&
+        isBoundedString(data.dueDate, 4, 25) &&
+        isBoundedString(data.assignedBy, 1, 100) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidLeave(data) {
+      return data.applicantType in ['STUDENT', 'TEACHER'] &&
+        isBoundedString(data.applicantId, 0, 128) &&
+        isBoundedString(data.applicantName, 1, 120) &&
+        data.classLevel is int && data.classLevel >= 0 && data.classLevel <= 10 &&
+        data.section in ['A', 'B', 'ALL'] &&
+        isBoundedString(data.fromDate, 4, 25) &&
+        isBoundedString(data.toDate, 4, 25) &&
+        isBoundedString(data.reason, 1, 500) &&
+        data.status in ['PENDING', 'APPROVED', 'REJECTED'] &&
+        isBoundedString(data.approvedBy, 0, 100) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidConductLog(data) {
+      return isBoundedString(data.studentId, 1, 128) &&
+        isBoundedString(data.studentName, 1, 120) &&
+        data.classLevel is int && data.classLevel >= 6 && data.classLevel <= 10 &&
+        data.section in ['A', 'B'] &&
+        data.logType in ['MERIT', 'WARNING', 'ACHIEVEMENT', 'MEETING'] &&
+        isBoundedString(data.title, 1, 140) &&
+        isBoundedString(data.details, 0, 800) &&
+        isBoundedString(data.dateKey, 4, 25) &&
+        isBoundedString(data.recordedBy, 1, 100) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidLedgerEntry(data) {
+      return data.entryType in ['INCOME', 'EXPENSE'] &&
+        data.category in ['SALARY', 'UTILITY', 'GRANT', 'MAINTENANCE', 'FEE', 'OTHER'] &&
+        isBoundedString(data.title, 1, 160) &&
+        data.amount is int && data.amount >= 0 && data.amount <= 10000000 &&
+        isBoundedString(data.dateKey, 4, 25) &&
+        isBoundedString(data.reference, 0, 80) &&
+        isBoundedString(data.recordedBy, 1, 100) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidLibraryBook(data) {
+      return isBoundedString(data.accessionNo, 1, 40) &&
+        isBoundedString(data.bookTitle, 1, 160) &&
+        isBoundedString(data.author, 0, 120) &&
+        isBoundedString(data.studentId, 0, 128) &&
+        isBoundedString(data.studentName, 1, 120) &&
+        isBoundedString(data.issueDate, 4, 25) &&
+        isBoundedString(data.dueDate, 4, 25) &&
+        isBoundedString(data.returnedDate, 0, 25) &&
+        data.status in ['ISSUED', 'RETURNED'] &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCalendarEvent(data) {
+      return isBoundedString(data.titleBn, 1, 140) &&
+        isBoundedString(data.titleEn, 1, 140) &&
+        isBoundedString(data.dateKey, 4, 25) &&
+        data.eventType in ['EXAM', 'HOLIDAY', 'MEETING', 'SPORTS', 'OTHER'] &&
+        isBoundedString(data.details, 0, 600) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCertificate(data) {
+      return isBoundedString(data.serialNo, 2, 50) &&
+        data.certType in ['TESTIMONIAL', 'TC', 'CHARACTER'] &&
+        isBoundedString(data.studentId, 1, 128) &&
+        isBoundedString(data.studentName, 1, 120) &&
+        data.classLevel is int && data.classLevel >= 6 && data.classLevel <= 10 &&
+        data.section in ['A', 'B'] &&
+        data.rollNumber is int && data.rollNumber >= 1 && data.rollNumber <= 999 &&
+        isBoundedString(data.issuedDate, 4, 25) &&
+        isBoundedString(data.remarks, 0, 300) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidRoleLink(data) {
+      return isBoundedString(data.memberEmail, 3, 150) &&
+        isBoundedString(data.memberName, 1, 120) &&
+        data.memberRole in ['ADMIN', 'TEACHER', 'PARENT'] &&
+        data.assignedClass is int && data.assignedClass >= 0 && data.assignedClass <= 10 &&
+        data.assignedSection in ['A', 'B', 'ALL'] &&
+        isBoundedString(data.linkedStudentCode, 0, 50) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    // --- Admin Registry ---
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update, delete: if isValidId(adminUid) && isBootstrapAdmin();
+    }
+
+    // --- User Profile & Scoped School Workspace ---
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        incoming().keys().hasAll(['userId', 'displayName', 'email', 'role', 'languageCode', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'displayName', 'email', 'role', 'languageCode', 'assignedClass', 'assignedSection', 'linkedStudentRoll', 'createdAt', 'updatedAt']) &&
+        (incoming().role == 'STUDENT_PARENT' || isAdmin());
+      allow update: if isValidId(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          (isOwner(userId) &&
+            incoming().role == existing().role &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'languageCode', 'assignedClass', 'assignedSection', 'linkedStudentRoll', 'updatedAt'])) ||
+          (isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'languageCode', 'assignedClass', 'assignedSection', 'linkedStudentRoll', 'updatedAt']))
+        );
+      allow delete: if isValidId(userId) && isAdmin();
+
+      // Students subcollection
+      match /students/{studentId} {
+        allow get: if isValidId(userId) && isValidId(studentId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create: if isValidId(userId) && isValidId(studentId) &&
+          (isOwner(userId) || isAdmin()) &&
+          isValidStudent(incoming()) &&
+          incoming().keys().hasAll(['rollNumber', 'studentCode', 'nameBn', 'nameEn', 'gender', 'classLevel', 'section', 'groupName', 'parentName', 'parentPhone', 'address', 'admissionDate', 'bloodGroup', 'status', 'meritScore', 'admissionFeePaid', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['rollNumber', 'studentCode', 'nameBn', 'nameEn', 'gender', 'classLevel', 'section', 'groupName', 'parentName', 'motherName', 'dateOfBirth', 'parentPhone', 'address', 'admissionDate', 'bloodGroup', 'status', 'meritScore', 'admissionFeePaid', 'photoBase64', 'createdAt', 'updatedAt']);
+        allow update: if isValidId(userId) && isValidId(studentId) &&
+          (isOwner(userId) || isAdmin()) &&
+          isValidStudent(incoming()) &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['rollNumber', 'studentCode', 'nameBn', 'nameEn', 'gender', 'classLevel', 'section', 'groupName', 'parentName', 'motherName', 'dateOfBirth', 'parentPhone', 'address', 'admissionDate', 'bloodGroup', 'status', 'meritScore', 'admissionFeePaid', 'photoBase64', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(studentId) && (isOwner(userId) || isAdmin());
+      }
+
+      // Admissions subcollection
+      match /admissions/{admissionId} {
+        allow get: if isValidId(userId) && isValidId(admissionId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create: if isValidId(userId) && isValidId(admissionId) &&
+          (isOwner(userId) || isAdmin()) &&
+          isValidAdmission(incoming()) &&
+          incoming().status == 'PENDING' &&
+          incoming().keys().hasAll(['applicantNameBn', 'applicantNameEn', 'gender', 'targetClass', 'groupName', 'parentName', 'parentPhone', 'address', 'bloodGroup', 'previousSchool', 'meritScore', 'admissionFee', 'feePaid', 'status', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['applicantNameBn', 'applicantNameEn', 'gender', 'targetClass', 'groupName', 'parentName', 'motherName', 'dateOfBirth', 'parentPhone', 'address', 'bloodGroup', 'previousSchool', 'meritScore', 'admissionFee', 'feePaid', 'status', 'assignedSection', 'assignedRoll', 'createdAt', 'updatedAt']);
+        allow update: if isValidId(userId) && isValidId(admissionId) &&
+          (isOwner(userId) || isAdmin()) &&
+          isValidAdmission(incoming()) &&
+          incoming().createdAt == existing().createdAt &&
+          (existing().status == 'PENDING' || isAdmin()) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['feePaid', 'status', 'assignedSection', 'assignedRoll', 'meritScore', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(admissionId) && (isOwner(userId) || isAdmin());
+      }
+
+      // Attendance subcollection
+      match /attendance/{attendanceId} {
+        allow get: if isValidId(userId) && isValidId(attendanceId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create: if isValidId(userId) && isValidId(attendanceId) &&
+          (isOwner(userId) || isAdmin()) &&
+          isValidAttendance(incoming()) &&
+          incoming().keys().hasAll(['dateKey', 'classLevel', 'section', 'entries', 'presentCount', 'absentCount', 'absentAlertSent', 'takenByName', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['dateKey', 'classLevel', 'section', 'entries', 'presentCount', 'absentCount', 'absentAlertSent', 'takenByName', 'createdAt', 'updatedAt']);
+        allow update: if isValidId(userId) && isValidId(attendanceId) &&
+          (isOwner(userId) || isAdmin()) &&
+          isValidAttendance(incoming()) &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().dateKey == existing().dateKey &&
+          incoming().classLevel == existing().classLevel &&
+          incoming().section == existing().section &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['entries', 'presentCount', 'absentCount', 'absentAlertSent', 'takenByName', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(attendanceId) && (isOwner(userId) || isAdmin());
+      }
+
+      // Marks subcollection
+      match /marks/{markId} {
+        allow get: if isValidId(userId) && isValidId(markId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create: if isValidId(userId) && isValidId(markId) &&
+          (isOwner(userId) || isAdmin()) &&
+          isValidMarkEntry(incoming()) &&
+          incoming().keys().hasAll(['examTerm', 'academicYear', 'studentId', 'classLevel', 'section', 'groupName', 'subjectCode', 'theory', 'mcq', 'practical', 'total', 'teacherRemark', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['examTerm', 'academicYear', 'studentId', 'classLevel', 'section', 'groupName', 'subjectCode', 'theory', 'mcq', 'practical', 'total', 'teacherRemark', 'createdAt', 'updatedAt']);
+        allow update: if isValidId(userId) && isValidId(markId) &&
+          (isOwner(userId) || isAdmin()) &&
+          isValidMarkEntry(incoming()) &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().studentId == existing().studentId &&
+          incoming().subjectCode == existing().subjectCode &&
+          incoming().examTerm == existing().examTerm &&
+          incoming().academicYear == existing().academicYear &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['theory', 'mcq', 'practical', 'total', 'teacherRemark', 'classLevel', 'section', 'groupName', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(markId) && (isOwner(userId) || isAdmin());
+      }
+
+      // Payments & Receipts subcollection
+      match /payments/{paymentId} {
+        allow get: if isValidId(userId) && isValidId(paymentId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create: if isValidId(userId) && isValidId(paymentId) &&
+          (isOwner(userId) || isAdmin()) &&
+          isValidPayment(incoming()) &&
+          incoming().keys().hasAll(['receiptNo', 'studentId', 'studentName', 'studentRoll', 'classLevel', 'section', 'feeType', 'monthLabel', 'amount', 'method', 'transactionRef', 'status', 'collectedByName', 'paymentDate', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['receiptNo', 'studentId', 'studentName', 'studentRoll', 'classLevel', 'section', 'feeType', 'monthLabel', 'amount', 'method', 'transactionRef', 'status', 'collectedByName', 'paymentDate', 'createdAt', 'updatedAt']);
+        allow update: if isValidId(userId) && isValidId(paymentId) &&
+          (isOwner(userId) || isAdmin()) &&
+          isValidPayment(incoming()) &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().receiptNo == existing().receiptNo &&
+          incoming().studentId == existing().studentId &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['amount', 'method', 'transactionRef', 'status', 'monthLabel', 'paymentDate', 'collectedByName', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(paymentId) && (isOwner(userId) || isAdmin());
+      }
+
+      // Notices subcollection
+      match /notices/{noticeId} {
+        allow get: if isValidId(userId) && isValidId(noticeId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create: if isValidId(userId) && isValidId(noticeId) &&
+          (isOwner(userId) || isAdmin()) &&
+          isValidNotice(incoming()) &&
+          incoming().keys().hasAll(['titleBn', 'titleEn', 'bodyBn', 'bodyEn', 'category', 'priority', 'authorName', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['titleBn', 'titleEn', 'bodyBn', 'bodyEn', 'category', 'priority', 'authorName', 'createdAt', 'updatedAt']);
+        allow update: if isValidId(userId) && isValidId(noticeId) &&
+          (isOwner(userId) || isAdmin()) &&
+          isValidNotice(incoming()) &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['titleBn', 'titleEn', 'bodyBn', 'bodyEn', 'category', 'priority', 'authorName', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(noticeId) && (isOwner(userId) || isAdmin());
+      }
+
+      // Teachers subcollection
+      match /teachers/{teacherId} {
+        allow get: if isValidId(userId) && isValidId(teacherId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create: if isValidId(userId) && isValidId(teacherId) &&
+          (isOwner(userId) || isAdmin()) &&
+          isValidTeacher(incoming()) &&
+          incoming().keys().hasAll(['nameBn', 'nameEn', 'designation', 'phone', 'email', 'assignedClass', 'assignedSection', 'subjects', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['nameBn', 'nameEn', 'designation', 'qualification', 'staffType', 'phone', 'email', 'assignedClass', 'assignedSection', 'subjects', 'photoBase64', 'createdAt', 'updatedAt']);
+        allow update: if isValidId(userId) && isValidId(teacherId) &&
+          (isOwner(userId) || isAdmin()) &&
+          isValidTeacher(incoming()) &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['nameBn', 'nameEn', 'designation', 'qualification', 'staffType', 'phone', 'email', 'assignedClass', 'assignedSection', 'subjects', 'photoBase64', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(teacherId) && (isOwner(userId) || isAdmin());
+      }
+
+      // Routines subcollection
+      match /routines/{routineId} {
+        allow get: if isValidId(userId) && isValidId(routineId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create: if isValidId(userId) && isValidId(routineId) && (isOwner(userId) || isAdmin()) &&
+          isValidRoutine(incoming()) &&
+          incoming().keys().hasAll(['classLevel', 'section', 'dayOfWeek', 'periodNumber', 'timeSlot', 'subjectName', 'teacherName', 'roomNumber', 'substituted', 'substituteTeacher', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['classLevel', 'section', 'dayOfWeek', 'periodNumber', 'timeSlot', 'subjectName', 'teacherName', 'roomNumber', 'substituted', 'substituteTeacher', 'createdAt', 'updatedAt']);
+        allow update: if isValidId(userId) && isValidId(routineId) && (isOwner(userId) || isAdmin()) &&
+          isValidRoutine(incoming()) && incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['subjectName', 'teacherName', 'roomNumber', 'timeSlot', 'substituted', 'substituteTeacher', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(routineId) && (isOwner(userId) || isAdmin());
+      }
+
+      // Homework subcollection
+      match /homework/{hwId} {
+        allow get: if isValidId(userId) && isValidId(hwId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create: if isValidId(userId) && isValidId(hwId) && (isOwner(userId) || isAdmin()) &&
+          isValidHomework(incoming()) &&
+          incoming().keys().hasAll(['classLevel', 'section', 'subjectName', 'title', 'details', 'dueDate', 'assignedBy', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['classLevel', 'section', 'subjectName', 'title', 'details', 'dueDate', 'assignedBy', 'createdAt', 'updatedAt']);
+        allow update: if isValidId(userId) && isValidId(hwId) && (isOwner(userId) || isAdmin()) &&
+          isValidHomework(incoming()) && incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['subjectName', 'title', 'details', 'dueDate', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(hwId) && (isOwner(userId) || isAdmin());
+      }
+
+      // Leaves subcollection
+      match /leaves/{leaveId} {
+        allow get: if isValidId(userId) && isValidId(leaveId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create: if isValidId(userId) && isValidId(leaveId) && (isOwner(userId) || isAdmin()) &&
+          isValidLeave(incoming()) &&
+          incoming().keys().hasAll(['applicantType', 'applicantId', 'applicantName', 'classLevel', 'section', 'fromDate', 'toDate', 'reason', 'status', 'approvedBy', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['applicantType', 'applicantId', 'applicantName', 'classLevel', 'section', 'fromDate', 'toDate', 'reason', 'status', 'approvedBy', 'createdAt', 'updatedAt']);
+        allow update: if isValidId(userId) && isValidId(leaveId) && (isOwner(userId) || isAdmin()) &&
+          isValidLeave(incoming()) && incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'approvedBy', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(leaveId) && (isOwner(userId) || isAdmin());
+      }
+
+      // Conduct Logs subcollection
+      match /conductLogs/{logId} {
+        allow get: if isValidId(userId) && isValidId(logId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create: if isValidId(userId) && isValidId(logId) && (isOwner(userId) || isAdmin()) &&
+          isValidConductLog(incoming()) &&
+          incoming().keys().hasAll(['studentId', 'studentName', 'classLevel', 'section', 'logType', 'title', 'details', 'dateKey', 'recordedBy', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['studentId', 'studentName', 'classLevel', 'section', 'logType', 'title', 'details', 'dateKey', 'recordedBy', 'createdAt', 'updatedAt']);
+        allow update: if isValidId(userId) && isValidId(logId) && (isOwner(userId) || isAdmin()) &&
+          isValidConductLog(incoming()) && incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['logType', 'title', 'details', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(logId) && (isOwner(userId) || isAdmin());
+      }
+
+      // Income / Expense & Payroll Ledger subcollection
+      match /ledger/{entryId} {
+        allow get: if isValidId(userId) && isValidId(entryId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create: if isValidId(userId) && isValidId(entryId) && (isOwner(userId) || isAdmin()) &&
+          isValidLedgerEntry(incoming()) &&
+          incoming().keys().hasAll(['entryType', 'category', 'title', 'amount', 'dateKey', 'reference', 'recordedBy', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['entryType', 'category', 'title', 'amount', 'dateKey', 'reference', 'recordedBy', 'createdAt', 'updatedAt']);
+        allow update: if isValidId(userId) && isValidId(entryId) && (isOwner(userId) || isAdmin()) &&
+          isValidLedgerEntry(incoming()) && incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'amount', 'category', 'reference', 'dateKey', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(entryId) && (isOwner(userId) || isAdmin());
+      }
+
+      // Library subcollection
+      match /library/{bookId} {
+        allow get: if isValidId(userId) && isValidId(bookId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create: if isValidId(userId) && isValidId(bookId) && (isOwner(userId) || isAdmin()) &&
+          isValidLibraryBook(incoming()) &&
+          incoming().keys().hasAll(['accessionNo', 'bookTitle', 'author', 'studentId', 'studentName', 'issueDate', 'dueDate', 'returnedDate', 'status', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['accessionNo', 'bookTitle', 'author', 'studentId', 'studentName', 'issueDate', 'dueDate', 'returnedDate', 'status', 'createdAt', 'updatedAt']);
+        allow update: if isValidId(userId) && isValidId(bookId) && (isOwner(userId) || isAdmin()) &&
+          isValidLibraryBook(incoming()) && incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'returnedDate', 'dueDate', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(bookId) && (isOwner(userId) || isAdmin());
+      }
+
+      // Academic Calendar subcollection
+      match /calendar/{eventId} {
+        allow get: if isValidId(userId) && isValidId(eventId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create: if isValidId(userId) && isValidId(eventId) && (isOwner(userId) || isAdmin()) &&
+          isValidCalendarEvent(incoming()) &&
+          incoming().keys().hasAll(['titleBn', 'titleEn', 'dateKey', 'eventType', 'details', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['titleBn', 'titleEn', 'dateKey', 'eventType', 'details', 'createdAt', 'updatedAt']);
+        allow update: if isValidId(userId) && isValidId(eventId) && (isOwner(userId) || isAdmin()) &&
+          isValidCalendarEvent(incoming()) && incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['titleBn', 'titleEn', 'dateKey', 'eventType', 'details', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(eventId) && (isOwner(userId) || isAdmin());
+      }
+
+      // Certificates subcollection
+      match /certificates/{certId} {
+        allow get: if isValidId(userId) && isValidId(certId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create: if isValidId(userId) && isValidId(certId) && (isOwner(userId) || isAdmin()) &&
+          isValidCertificate(incoming()) &&
+          incoming().keys().hasAll(['serialNo', 'certType', 'studentId', 'studentName', 'classLevel', 'section', 'rollNumber', 'issuedDate', 'remarks', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['serialNo', 'certType', 'studentId', 'studentName', 'classLevel', 'section', 'rollNumber', 'issuedDate', 'remarks', 'createdAt', 'updatedAt']);
+        allow update: if isValidId(userId) && isValidId(certId) && (isOwner(userId) || isAdmin()) &&
+          isValidCertificate(incoming()) && incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['remarks', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(certId) && (isOwner(userId) || isAdmin());
+      }
+
+      // Role Links registry subcollection
+      match /roleLinks/{linkId} {
+        allow get: if isValidId(userId) && isValidId(linkId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create: if isValidId(userId) && isValidId(linkId) && (isOwner(userId) || isAdmin()) &&
+          isValidRoleLink(incoming()) &&
+          incoming().keys().hasAll(['memberEmail', 'memberName', 'memberRole', 'assignedClass', 'assignedSection', 'linkedStudentCode', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['memberEmail', 'memberName', 'memberRole', 'assignedClass', 'assignedSection', 'linkedStudentCode', 'createdAt', 'updatedAt']);
+        allow update: if isValidId(userId) && isValidId(linkId) && (isOwner(userId) || isAdmin()) &&
+          isValidRoleLink(incoming()) && incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['memberName', 'memberRole', 'assignedClass', 'assignedSection', 'linkedStudentCode', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(linkId) && (isOwner(userId) || isAdmin());
+      }
+
+      // Admin-managed hashed Teacher/Office Staff login accounts (NEVER publicly readable)
+      match /teacherAccounts/{accountId} {
+        allow get: if isValidId(userId) && isValidId(accountId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create: if isValidId(userId) && isValidId(accountId) && (isOwner(userId) || isAdmin()) &&
+          isValidTeacherAccount(incoming()) &&
+          incoming().keys().hasAll(['username', 'displayName', 'designation', 'role', 'assignedClass', 'assignedSection', 'linkedEmail', 'passwordSalt', 'passwordHash', 'active', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['username', 'displayName', 'designation', 'role', 'assignedClass', 'assignedSection', 'linkedEmail', 'passwordSalt', 'passwordHash', 'active', 'createdAt', 'updatedAt']);
+        allow update: if isValidId(userId) && isValidId(accountId) && (isOwner(userId) || isAdmin()) &&
+          isValidTeacherAccount(incoming()) &&
+          incoming().username == existing().username &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'designation', 'role', 'assignedClass', 'assignedSection', 'linkedEmail', 'passwordSalt', 'passwordHash', 'active', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(accountId) && (isOwner(userId) || isAdmin());
+      }
+    }
+
+    function isValidTeacherAccount(data) {
+      return data.username is string && data.username.size() >= 3 && data.username.size() <= 40 &&
+        data.username.matches('^[a-z0-9._-]+$') &&
+        isBoundedString(data.displayName, 1, 120) &&
+        isBoundedString(data.designation, 0, 100) &&
+        data.role in ['TEACHER', 'OFFICE_STAFF'] &&
+        data.assignedClass is int && data.assignedClass >= 0 && data.assignedClass <= 10 &&
+        data.assignedSection in ['A', 'B', 'ALL'] &&
+        isBoundedString(data.linkedEmail, 0, 150) &&
+        isBoundedString(data.passwordSalt, 8, 128) &&
+        isBoundedString(data.passwordHash, 16, 256) &&
+        data.active is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    // --- Public Website Sync Bridge (bahslc.edu.bd) ---
+    function isValidPublicResult(data) {
+      return isBoundedString(data.studentCode, 2, 40) &&
+        isBoundedString(data.studentName, 1, 120) &&
+        data.rollNumber is int && data.rollNumber >= 1 && data.rollNumber <= 999 &&
+        data.classLevel is int && data.classLevel >= 6 && data.classLevel <= 10 &&
+        data.section in ['A', 'B'] &&
+        isBoundedString(data.examTerm, 2, 40) &&
+        data.academicYear is int && data.academicYear >= 2020 && data.academicYear <= 2050 &&
+        data.totalObtained is int && data.totalObtained >= 0 && data.totalObtained <= 2500 &&
+        data.totalPossible is int && data.totalPossible >= 0 && data.totalPossible <= 2500 &&
+        (data.gpa is int || data.gpa is float) && data.gpa >= 0 && data.gpa <= 5 &&
+        isBoundedString(data.overallGrade, 1, 10) &&
+        data.passedAll is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPublicTeacher(data) {
+      return isBoundedString(data.nameBn, 1, 120) &&
+        isBoundedString(data.nameEn, 1, 120) &&
+        isBoundedString(data.designation, 1, 100) &&
+        (!('qualification' in data) || isBoundedString(data.qualification, 0, 160)) &&
+        (!('staffType' in data) || data.staffType in ['TEACHER', 'STAFF']) &&
+        (!('phone' in data) || isBoundedString(data.phone, 0, 30)) &&
+        data.assignedClass is int && data.assignedClass >= 0 && data.assignedClass <= 10 &&
+        data.assignedSection in ['A', 'B', 'ALL'] &&
+        isBoundedString(data.subjects, 0, 200) &&
+        (!('photoBase64' in data) || isBoundedString(data.photoBase64, 0, 40000)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPublicFee(data) {
+      return data.classLevel is int && data.classLevel >= 6 && data.classLevel <= 10 &&
+        data.tuitionFee is int && data.tuitionFee >= 0 && data.tuitionFee <= 100000 &&
+        data.admissionFee is int && data.admissionFee >= 0 && data.admissionFee <= 100000 &&
+        data.examFee is int && data.examFee >= 0 && data.examFee <= 100000 &&
+        data.sessionFee is int && data.sessionFee >= 0 && data.sessionFee <= 100000 &&
+        data.sportsFee is int && data.sportsFee >= 0 && data.sportsFee <= 100000 &&
+        isBoundedString(data.note, 0, 300) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPublicAdmissionStatus(data) {
+      return isBoundedString(data.trackingCode, 4, 40) &&
+        isBoundedString(data.applicantName, 1, 120) &&
+        data.targetClass is int && data.targetClass >= 6 && data.targetClass <= 10 &&
+        data.groupName in ['GENERAL', 'SCIENCE', 'ARTS', 'COMMERCE'] &&
+        data.status in ['PENDING', 'APPROVED', 'REJECTED'] &&
+        isBoundedString(data.remarks, 0, 300) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPublicAdmission(data) {
+      return isBoundedString(data.applicantNameBn, 1, 120) &&
+        isBoundedString(data.applicantNameEn, 1, 120) &&
+        data.gender in ['BOY', 'GIRL'] &&
+        data.targetClass is int && data.targetClass >= 6 && data.targetClass <= 10 &&
+        data.groupName in ['GENERAL', 'SCIENCE', 'ARTS', 'COMMERCE'] &&
+        isBoundedString(data.parentName, 1, 120) &&
+        (!('motherName' in data) || isBoundedString(data.motherName, 0, 120)) &&
+        (!('dateOfBirth' in data) || isBoundedString(data.dateOfBirth, 0, 30)) &&
+        isBoundedString(data.parentPhone, 3, 30) &&
+        isBoundedString(data.address, 0, 250) &&
+        isBoundedString(data.bloodGroup, 1, 10) &&
+        isBoundedString(data.previousSchool, 0, 150) &&
+        data.status in ['PENDING', 'APPROVED', 'REJECTED'] &&
+        isBoundedString(data.sourceSite, 1, 100) &&
+        (!('trackingCode' in data) || isBoundedString(data.trackingCode, 0, 40)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    match /publicNotices/{noticeId} {
+      allow get: if isValidId(noticeId);
+      allow list: if true;
+      allow create: if isValidId(noticeId) && isAdmin() &&
+        isValidNotice(incoming()) &&
+        incoming().keys().hasAll(['titleBn', 'titleEn', 'bodyBn', 'bodyEn', 'category', 'priority', 'authorName', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['titleBn', 'titleEn', 'bodyBn', 'bodyEn', 'category', 'priority', 'authorName', 'createdAt', 'updatedAt']);
+      allow update: if isValidId(noticeId) && isAdmin() &&
+        isValidNotice(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['titleBn', 'titleEn', 'bodyBn', 'bodyEn', 'category', 'priority', 'authorName', 'updatedAt']);
+      allow delete: if isValidId(noticeId) && isAdmin();
+    }
+
+    match /publicCalendar/{eventId} {
+      allow get: if isValidId(eventId);
+      allow list: if true;
+      allow create: if isValidId(eventId) && isAdmin() &&
+        isValidCalendarEvent(incoming()) &&
+        incoming().keys().hasAll(['titleBn', 'titleEn', 'dateKey', 'eventType', 'details', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['titleBn', 'titleEn', 'dateKey', 'eventType', 'details', 'createdAt', 'updatedAt']);
+      allow update: if isValidId(eventId) && isAdmin() &&
+        isValidCalendarEvent(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['titleBn', 'titleEn', 'dateKey', 'eventType', 'details', 'updatedAt']);
+      allow delete: if isValidId(eventId) && isAdmin();
+    }
+
+    match /publicRoutines/{routineId} {
+      allow get: if isValidId(routineId);
+      allow list: if true;
+      allow create: if isValidId(routineId) && isAdmin() &&
+        isValidRoutine(incoming()) &&
+        incoming().keys().hasAll(['classLevel', 'section', 'dayOfWeek', 'periodNumber', 'timeSlot', 'subjectName', 'teacherName', 'roomNumber', 'substituted', 'substituteTeacher', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['classLevel', 'section', 'dayOfWeek', 'periodNumber', 'timeSlot', 'subjectName', 'teacherName', 'roomNumber', 'substituted', 'substituteTeacher', 'createdAt', 'updatedAt']);
+      allow update: if isValidId(routineId) && isAdmin() &&
+        isValidRoutine(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['classLevel', 'section', 'dayOfWeek', 'periodNumber', 'subjectName', 'teacherName', 'roomNumber', 'timeSlot', 'substituted', 'substituteTeacher', 'updatedAt']);
+      allow delete: if isValidId(routineId) && isAdmin();
+    }
+
+    match /publicResults/{resultId} {
+      allow get: if isValidId(resultId);
+      allow list: if true;
+      allow create: if isValidId(resultId) && isAdmin() &&
+        isValidPublicResult(incoming()) &&
+        incoming().keys().hasAll(['studentCode', 'studentName', 'rollNumber', 'classLevel', 'section', 'examTerm', 'academicYear', 'totalObtained', 'totalPossible', 'gpa', 'overallGrade', 'passedAll', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['studentCode', 'studentName', 'rollNumber', 'classLevel', 'section', 'examTerm', 'academicYear', 'totalObtained', 'totalPossible', 'gpa', 'overallGrade', 'passedAll', 'createdAt', 'updatedAt']);
+      allow update: if isValidId(resultId) && isAdmin() &&
+        isValidPublicResult(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['studentCode', 'studentName', 'rollNumber', 'classLevel', 'section', 'examTerm', 'academicYear', 'totalObtained', 'totalPossible', 'gpa', 'overallGrade', 'passedAll', 'updatedAt']);
+      allow delete: if isValidId(resultId) && isAdmin();
+    }
+
+    match /publicTeachers/{teacherId} {
+      allow get: if isValidId(teacherId);
+      allow list: if true;
+      allow create: if isValidId(teacherId) && isAdmin() &&
+        isValidPublicTeacher(incoming()) &&
+        incoming().keys().hasAll(['nameBn', 'nameEn', 'designation', 'assignedClass', 'assignedSection', 'subjects', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['nameBn', 'nameEn', 'designation', 'qualification', 'staffType', 'phone', 'assignedClass', 'assignedSection', 'subjects', 'photoBase64', 'createdAt', 'updatedAt']);
+      allow update: if isValidId(teacherId) && isAdmin() &&
+        isValidPublicTeacher(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['nameBn', 'nameEn', 'designation', 'qualification', 'staffType', 'phone', 'assignedClass', 'assignedSection', 'subjects', 'photoBase64', 'updatedAt']);
+      allow delete: if isValidId(teacherId) && isAdmin();
+    }
+
+    match /publicFees/{feeId} {
+      allow get: if isValidId(feeId);
+      allow list: if true;
+      allow create: if isValidId(feeId) && isAdmin() &&
+        isValidPublicFee(incoming()) &&
+        incoming().keys().hasAll(['classLevel', 'tuitionFee', 'admissionFee', 'examFee', 'sessionFee', 'sportsFee', 'note', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['classLevel', 'tuitionFee', 'admissionFee', 'examFee', 'sessionFee', 'sportsFee', 'note', 'createdAt', 'updatedAt']);
+      allow update: if isValidId(feeId) && isAdmin() &&
+        isValidPublicFee(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['classLevel', 'tuitionFee', 'admissionFee', 'examFee', 'sessionFee', 'sportsFee', 'note', 'updatedAt']);
+      allow delete: if isValidId(feeId) && isAdmin();
+    }
+
+    // Two-way Admission Status tracker: exact get() by tracking code ONLY (no list, zero PII leak)
+    match /publicAdmissionStatus/{trackingCode} {
+      allow get: if isValidId(trackingCode);
+      allow list: if false;
+      allow create: if isValidId(trackingCode) && isAdmin() &&
+        isValidPublicAdmissionStatus(incoming()) &&
+        incoming().trackingCode == trackingCode &&
+        incoming().keys().hasAll(['trackingCode', 'applicantName', 'targetClass', 'groupName', 'status', 'remarks', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['trackingCode', 'applicantName', 'targetClass', 'groupName', 'status', 'remarks', 'createdAt', 'updatedAt']);
+      allow update: if isValidId(trackingCode) && isAdmin() &&
+        isValidPublicAdmissionStatus(incoming()) &&
+        incoming().trackingCode == existing().trackingCode &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['applicantName', 'targetClass', 'groupName', 'status', 'remarks', 'updatedAt']);
+      allow delete: if isValidId(trackingCode) && isAdmin();
+    }
+
+    // Website online admission inbox: public create-only (PENDING), admin-only read/update/delete (zero PII leak)
+    match /publicAdmissions/{admissionId} {
+      allow get: if isValidId(admissionId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(admissionId) &&
+        isValidPublicAdmission(incoming()) &&
+        incoming().status == 'PENDING' &&
+        incoming().keys().hasAll(['applicantNameBn', 'applicantNameEn', 'gender', 'targetClass', 'groupName', 'parentName', 'parentPhone', 'address', 'bloodGroup', 'previousSchool', 'status', 'sourceSite', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['applicantNameBn', 'applicantNameEn', 'gender', 'targetClass', 'groupName', 'parentName', 'motherName', 'dateOfBirth', 'parentPhone', 'address', 'bloodGroup', 'previousSchool', 'status', 'sourceSite', 'trackingCode', 'createdAt', 'updatedAt']);
+      allow update: if isValidId(admissionId) && isAdmin() &&
+        isValidPublicAdmission(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if isValidId(admissionId) && isAdmin();
+    }
+
+    function isValidPublicStudentSummary(data) {
+      return isBoundedString(data.studentCode, 2, 40) &&
+        isBoundedString(data.studentName, 1, 120) &&
+        data.rollNumber is int && data.rollNumber >= 1 && data.rollNumber <= 999 &&
+        data.classLevel is int && data.classLevel >= 6 && data.classLevel <= 10 &&
+        data.section in ['A', 'B'] &&
+        data.groupName in ['GENERAL', 'SCIENCE', 'ARTS', 'COMMERCE'] &&
+        data.academicYear is int && data.academicYear >= 2020 && data.academicYear <= 2050 &&
+        isBoundedString(data.examTerm, 2, 40) &&
+        data.totalObtained is int && data.totalObtained >= 0 && data.totalObtained <= 2500 &&
+        data.totalPossible is int && data.totalPossible >= 0 && data.totalPossible <= 2500 &&
+        (data.gpa is int || data.gpa is float) && data.gpa >= 0 && data.gpa <= 5 &&
+        isBoundedString(data.overallGrade, 1, 10) &&
+        data.passedAll is bool &&
+        isBoundedString(data.subjectsText, 0, 1500) &&
+        data.attendancePresent is int && data.attendancePresent >= 0 && data.attendancePresent <= 400 &&
+        data.attendanceTotal is int && data.attendanceTotal >= 0 && data.attendanceTotal <= 400 &&
+        (data.attendancePercent is int || data.attendancePercent is float) && data.attendancePercent >= 0 && data.attendancePercent <= 100 &&
+        data.tuitionPaid is int && data.tuitionPaid >= 0 && data.tuitionPaid <= 1000000 &&
+        data.tuitionDue is int && data.tuitionDue >= 0 && data.tuitionDue <= 1000000 &&
+        data.examFeePaid is int && data.examFeePaid >= 0 && data.examFeePaid <= 1000000 &&
+        data.otherFeesPaid is int && data.otherFeesPaid >= 0 && data.otherFeesPaid <= 1000000 &&
+        data.totalPaid is int && data.totalPaid >= 0 && data.totalPaid <= 2000000 &&
+        data.totalDue is int && data.totalDue >= 0 && data.totalDue <= 2000000 &&
+        isBoundedString(data.paymentHistoryText, 0, 1500) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    // Student self-service Summary PDF lookup: exact get() by YYYY_C#_Sec_R# ONLY (no public list, zero PII)
+    match /publicStudentSummaries/{summaryId} {
+      allow get: if isValidId(summaryId);
+      allow list: if isAdmin();
+      allow create: if isValidId(summaryId) && isAdmin() &&
+        isValidPublicStudentSummary(incoming()) &&
+        incoming().keys().hasAll(['studentCode', 'studentName', 'rollNumber', 'classLevel', 'section', 'groupName', 'academicYear', 'examTerm', 'totalObtained', 'totalPossible', 'gpa', 'overallGrade', 'passedAll', 'subjectsText', 'attendancePresent', 'attendanceTotal', 'attendancePercent', 'tuitionPaid', 'tuitionDue', 'examFeePaid', 'otherFeesPaid', 'totalPaid', 'totalDue', 'paymentHistoryText', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['studentCode', 'studentName', 'rollNumber', 'classLevel', 'section', 'groupName', 'academicYear', 'examTerm', 'totalObtained', 'totalPossible', 'gpa', 'overallGrade', 'passedAll', 'subjectsText', 'attendancePresent', 'attendanceTotal', 'attendancePercent', 'tuitionPaid', 'tuitionDue', 'examFeePaid', 'otherFeesPaid', 'totalPaid', 'totalDue', 'paymentHistoryText', 'createdAt', 'updatedAt']);
+      allow update: if isValidId(summaryId) && isAdmin() &&
+        isValidPublicStudentSummary(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['studentCode', 'studentName', 'rollNumber', 'classLevel', 'section', 'groupName', 'academicYear', 'examTerm', 'totalObtained', 'totalPossible', 'gpa', 'overallGrade', 'passedAll', 'subjectsText', 'attendancePresent', 'attendanceTotal', 'attendancePercent', 'tuitionPaid', 'tuitionDue', 'examFeePaid', 'otherFeesPaid', 'totalPaid', 'totalDue', 'paymentHistoryText', 'updatedAt']);
+      allow delete: if isValidId(summaryId) && isAdmin();
+    }
+  }
+}

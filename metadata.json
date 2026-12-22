@@ -1,0 +1,6 @@
+{
+  "name": "BAHS ERP",
+  "description": "School Management & Academic ERP for Barahatia Adarsha High School (ESTD. 1973) with attendance, NCTB subjects, SSC grading, results, and fee receipts.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
